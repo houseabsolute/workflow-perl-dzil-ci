@@ -1,0 +1,32 @@
+name: Define Test Matrix
+description: "Defines the matrix of operating systems and Perl versions to test with"
+
+inputs:
+  min-perl:
+    required: true
+  with-threads:
+    required: true
+  with-windows:
+    required: true
+
+outputs:
+  matrix:
+    description: "The test matrix as a JSON string."
+    value: ${{ steps.define-matrix.outputs.matrix }}
+
+# This is an action and not a step in the workflow so that the workflow can find the script. A
+# workflow called from another repo has no copy of this repo on disk, but an action always has its
+# own directory.
+runs:
+  using: composite
+  steps:
+    - name: Define test matrix
+      id: define-matrix
+      shell: bash
+      run: |
+        perl "$ACTION_PATH/define-test-matrix.pl" "$MIN_PERL" "$WITH_THREADS" "$WITH_WINDOWS"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MIN_PERL: ${{ inputs.min-perl }}
+        WITH_THREADS: ${{ inputs.with-threads }}
+        WITH_WINDOWS: ${{ inputs.with-windows }}

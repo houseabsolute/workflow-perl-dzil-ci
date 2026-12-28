@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: "The ref of this reusable workflow."
+        description:
+          "Deprecated and ignored. This workflow now finds its own actions without it. It is still
+          accepted so that existing callers keep working."
         type: string
-        required: true
       apt-packages:
         description:
           "Apt packages needed to install this dist's develop deps, as a string containing a
@@ -39,18 +40,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out workflow repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: houseabsolute/workflow-perl-dzil-ci
-          ref: ${{ inputs.ref }}
-          # We have to use `./` at the beginning of a `uses:` path, so putting it under `.git`
-          # ensures that tools like `precious` ignore it.
-          path: ./.git/.workflow-perl-dzil-ci
-
       - name: Set up Perl
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/set-up-perl
+        uses: $/.github/actions/set-up-perl
         with:
           perl-version: latest
           cache-prefix: lint
