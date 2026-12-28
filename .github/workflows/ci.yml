@@ -342,10 +342,19 @@ jobs:
     name: CI Passed
     if: ${{ always() }}
     needs:
+      - author-tests
       - build-release-tarball
       - define-matrix
       - test-matrix
     runs-on: ubuntu-latest
     steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: exit 1
+      # We require every result to be "success" instead of looking for "failure" or "cancelled". A
+      # matrix job that never got a runner was cancelled by GitHub, and the old check for those
+      # two values still let this job pass. We do not know what result GitHub reported in that
+      # case, so we print the results. If this job passes wrongly again, the log will show why.
+      - name: Check that all jobs succeeded
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | jq -e 'all(. == "success")'
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
