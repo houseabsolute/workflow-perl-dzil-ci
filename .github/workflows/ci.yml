@@ -8,9 +8,10 @@ on:
         type: string
         required: true
       ref:
-        description: "The ref of this reusable workflow."
+        description:
+          "Deprecated and ignored. This workflow now finds its own actions without it. It is still
+          accepted so that existing callers keep working."
         type: string
-        required: true
       min-perl:
         description: "The minimum version of Perl to test with."
         type: string
@@ -59,18 +60,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out workflow repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: houseabsolute/workflow-perl-dzil-ci
-          ref: ${{ inputs.ref }}
-          # We have to use `./` at the beginning of a `uses:` path, so putting it under `.git`
-          # ensures that tools like `precious` ignore it.
-          path: ./.git/.workflow-perl-dzil-ci
-
       - name: Set up Perl
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/set-up-perl
+        uses: $/.github/actions/set-up-perl
         with:
           perl-version: latest
           cache-prefix: build-and-author-tests
@@ -118,22 +109,13 @@ jobs:
     outputs:
       matrix: ${{ steps.define-matrix.outputs.matrix }}
     steps:
-      - name: Check out workflow repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: houseabsolute/workflow-perl-dzil-ci
-          ref: ${{ inputs.ref }}
-          path: ./.git/.workflow-perl-dzil-ci
-
       - name: Define test matrix
         id: define-matrix
-        run: |
-          perl ./.git/.workflow-perl-dzil-ci/.github/workflows/define-test-matrix.pl "$MIN_PERL" "$WITH_THREADS" "$WITH_WINDOWS"
-        env:
-          MIN_PERL: ${{ inputs.min-perl }}
-          WITH_THREADS: ${{ inputs.with-threads }}
-          WITH_WINDOWS: ${{ inputs.with-windows }}
+        uses: $/.github/actions/define-test-matrix
+        with:
+          min-perl: ${{ inputs.min-perl }}
+          with-threads: ${{ inputs.with-threads }}
+          with-windows: ${{ inputs.with-windows }}
 
       - name: Show matrix
         run: |
@@ -161,21 +143,13 @@ jobs:
           APT_PACKAGES: ${{ inputs.apt-packages }}
           APT_PACKAGES_FOR_AUTHOR_TESTS: ${{ inputs.apt-packages-for-author-tests }}
 
-      - name: Check out workflow repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: houseabsolute/workflow-perl-dzil-ci
-          ref: ${{ inputs.ref }}
-          path: ./.git/.workflow-perl-dzil-ci
-
       - name: Download and unpack release tarball
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/download-and-unpack-release-tarball
+        uses: $/.github/actions/download-and-unpack-release-tarball
         with:
           dist: ${{ inputs.dist }}
 
       - name: Set up Perl
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/set-up-perl
+        uses: $/.github/actions/set-up-perl
         with:
           perl-version: latest
           cache-prefix: build-and-author-tests
@@ -270,21 +244,13 @@ jobs:
           BREW_PACKAGES: ${{ inputs.brew-packages }}
         if: "inputs.brew-packages != '' && startsWith(matrix.os-and-perl.runs-on, 'macos')"
 
-      - name: Check out workflow repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: houseabsolute/workflow-perl-dzil-ci
-          ref: ${{ inputs.ref }}
-          path: ./.git/.workflow-perl-dzil-ci
-
       - name: Download and unpack release tarball
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/download-and-unpack-release-tarball
+        uses: $/.github/actions/download-and-unpack-release-tarball
         with:
           dist: ${{ inputs.dist }}
 
       - name: Set up Perl
-        uses: ./.git/.workflow-perl-dzil-ci/.github/actions/set-up-perl
+        uses: $/.github/actions/set-up-perl
         with:
           perl-version: ${{ matrix.os-and-perl.perl-version }}
           multi-thread: ${{ matrix.os-and-perl.multi-thread }}
