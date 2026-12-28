@@ -314,10 +314,10 @@ jobs:
       - test-matrix
     runs-on: ubuntu-latest
     steps:
-      # We require every result to be "success" instead of looking for "failure" or "cancelled". A
-      # matrix job that never got a runner was cancelled by GitHub, and the old check for those
-      # two values still let this job pass. We do not know what result GitHub reported in that
-      # case, so we print the results. If this job passes wrongly again, the log will show why.
+      # We require every result to be "success" instead of looking for "failure" or "cancelled".
+      # When a matrix job never gets a runner, GitHub reports the result as "abandoned". There may
+      # be other values we do not know about, so we print the results to make any future surprise
+      # easy to debug.
       - name: Check that all jobs succeeded
         run: |
           echo "$RESULTS"
