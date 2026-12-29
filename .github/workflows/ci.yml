@@ -46,6 +46,14 @@ on:
           system library with no reasonable Windows story."
         type: boolean
         default: true
+      extra-platforms:
+        description:
+          "Additional platforms to add to the test matrix, as a string containing a
+          whitespace-separated list. The valid values are `linux-arm64`, `linux-i386` (32-bit x86),
+          `linux-armv7` (32-bit ARM), and `linux-s390x` (big-endian, and slow because it is
+          emulated). All but `linux-arm64` run in a Debian container with Debian's perl, so they
+          ignore `min-perl` and install `apt-packages` inside that container."
+        type: string
 
 permissions:
   contents: read
@@ -116,6 +124,7 @@ jobs:
           min-perl: ${{ inputs.min-perl }}
           with-threads: ${{ inputs.with-threads }}
           with-windows: ${{ inputs.with-windows }}
+          extra-platforms: ${{ inputs.extra-platforms }}
 
       - name: Show matrix
         run: |
@@ -154,6 +163,10 @@ jobs:
           perl-version: latest
           cache-prefix: build-and-author-tests
           cache-extra: bin
+
+      - name: Show perl -V
+        run: |
+          perl -V
 
       - name: Install mise
         run: |
@@ -207,7 +220,23 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.define-matrix.outputs.matrix) }}
 
+    # Some platforms from `extra-platforms` have no hosted runner, so they run in a container. Every
+    # step that can runs its commands with `maybe-in-container`, which runs them in that container
+    # if there is one and on the runner if not. That keeps the steps the same for every platform.
     steps:
+      # This comes first because the container's cache key needs the dist's files.
+      - name: Download and unpack release tarball
+        uses: $/.github/actions/download-and-unpack-release-tarball
+        with:
+          dist: ${{ inputs.dist }}
+
+      - name: Start container if this platform needs one
+        uses: $/.github/actions/maybe-start-container
+        with:
+          image: ${{ matrix.os-and-perl.container-image }}
+          platform: ${{ matrix.os-and-perl.container-platform }}
+          qemu: ${{ matrix.os-and-perl.qemu }}
+
       # Windows has no equivalent. A dist that needs a system library there
       # should set `with-windows: false` instead.
       - name: Install extra apt packages
@@ -215,10 +244,12 @@ jobs:
           set -e
           set -x
 
-          sudo apt-get update
+          maybe-in-container sudo apt-get update
           # This will turn newlines into spaces.
           packages="$(perl -E 'say join q{ }, grep { length } split /\s+/, $ENV{APT_PACKAGES}')"
-          sudo apt-get --yes install $packages
+          # sudo does not pass the environment on, so a package that asks questions when it is
+          # installed needs this set here to keep quiet in a container.
+          maybe-in-container sudo DEBIAN_FRONTEND=noninteractive apt-get --yes install $packages
         env:
           APT_PACKAGES: ${{ inputs.apt-packages }}
         if: "inputs.apt-packages != '' && startsWith(matrix.os-and-perl.runs-on, 'ubuntu')"
@@ -244,26 +275,29 @@ jobs:
           BREW_PACKAGES: ${{ inputs.brew-packages }}
         if: "inputs.brew-packages != '' && startsWith(matrix.os-and-perl.runs-on, 'macos')"
 
-      - name: Download and unpack release tarball
-        uses: $/.github/actions/download-and-unpack-release-tarball
-        with:
-          dist: ${{ inputs.dist }}
-
+      # The maybe-start-container action has already installed Debian's perl in a container.
       - name: Set up Perl
         uses: $/.github/actions/set-up-perl
         with:
           perl-version: ${{ matrix.os-and-perl.perl-version }}
           multi-thread: ${{ matrix.os-and-perl.multi-thread }}
           cache-prefix: test-matrix
+        if: "!matrix.os-and-perl.container-image"
+
+      # The platforms differ in ways that the job name does not show, like the size of perl's
+      # integers and floats, so this is here to check when a test fails on just one of them.
+      - name: Show perl -V
+        run: |
+          maybe-in-container perl -V
 
       - name: Install module deps
         # If we use bash on windows, cpm blows up in weird ways from missing prereqs.
         run: |
-          cpm install --verbose --show-build-log-on-failure --global --cpanfile ./cpanfile
+          maybe-in-container cpm install --verbose --show-build-log-on-failure --global --cpanfile ./cpanfile
 
       - name: Install additional deps
         run: |
-          cpm install --verbose --show-build-log-on-failure --global $ADDITIONAL_MODULES
+          maybe-in-container cpm install --verbose --show-build-log-on-failure --global $ADDITIONAL_MODULES
         env:
           ADDITIONAL_MODULES: ${{ inputs.additional-modules }}
         if: "inputs.additional-modules != ''"
@@ -271,8 +305,8 @@ jobs:
       - name: Run Makefile.PL and make (Linux/macOS)
         shell: bash
         run: |
-          perl Makefile.PL
-          make -j 24
+          maybe-in-container perl Makefile.PL
+          maybe-in-container make -j 24
         if: "!contains(matrix.os-and-perl.runs-on , 'windows')"
 
       - name: Run Makefile.PL and make (Windows)
@@ -302,7 +336,7 @@ jobs:
       - name: Run tests
         # If we use bash on Windows we get an error that prove is not in the $PATH.
         run: |
-          prove -br -j 24 t/
+          maybe-in-container prove -br -j 24 t/
 
   ci-passed:
     name: CI Passed

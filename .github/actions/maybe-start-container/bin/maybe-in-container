@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# Runs a command in the test container if the maybe-start-container action started one, and runs it
+# directly on the runner if not. This lets the workflow use the same steps for every platform.
+
+set -e
+
+if [ -z "$TEST_CONTAINER" ]; then
+    exec "$@"
+fi
+
+# A 32-bit container still sees the runner's 64-bit kernel, so `uname -m` reports a 64-bit machine.
+# Build systems that look at that pick the wrong compiler flags. Running under linux32 makes the
+# kernel report the 32-bit machine instead. This has to be done for every command, because a
+# command started with `docker exec` does not get this from the container's main process.
+#
+# The variable is unquoted on purpose, so that it vanishes when it is empty.
+# shellcheck disable=SC2086
+exec docker exec --interactive "$TEST_CONTAINER" $TEST_CONTAINER_SETARCH "$@"

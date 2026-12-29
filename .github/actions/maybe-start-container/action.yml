@@ -1,0 +1,163 @@
+name: Maybe Start Container
+description:
+  "Puts a `maybe-in-container` command in the $PATH. If it is given an image, it also starts a
+  container from it, for platforms that have no hosted runner, and then `maybe-in-container` runs
+  its command in that container. Otherwise `maybe-in-container` just runs its command."
+
+inputs:
+  # Leave this empty for a platform that needs no container.
+  image:
+    default: ""
+  platform:
+    default: ""
+  # The QEMU platform to emulate. Leave this empty when the runner's CPU can run the container's
+  # code itself.
+  qemu:
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # The workflow's own steps have no way to find this action's directory, so the only way to let
+    # them run the script is to put it in the $PATH. The value we add is that directory and nothing
+    # that a caller or a PR controls, so this is safe.
+    - name: Add maybe-in-container to the $PATH
+      shell: bash
+      run: echo "$ACTION_PATH/bin" >> "$GITHUB_PATH" # zizmor: ignore[github-env]
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+
+    - name: Set up QEMU
+      if: inputs.qemu != ''
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      with:
+        platforms: ${{ inputs.qemu }}
+
+    - name: Pull container image
+      id: pull-image
+      if: inputs.image != ''
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        docker pull --platform "$PLATFORM" "$IMAGE"
+        echo "id=$(docker image inspect --format '{{ .Id }}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+
+        # This dir is mounted as the container's /usr/local. That is where Debian's perl installs
+        # modules and their scripts, and nothing else in the image uses it. Keeping it on the
+        # runner lets us cache it, and lets the workflow install modules in the container the same
+        # way that it does on the runner. We make it here so that it exists before the cache is
+        # restored.
+        mkdir -p "$USR_LOCAL"
+      env:
+        IMAGE: ${{ inputs.image }}
+        PLATFORM: ${{ inputs.platform }}
+        USR_LOCAL: ${{ runner.temp }}/test-container-usr-local
+
+    # The modules are built against the perl in the image, so the image ID is part of the key. With
+    # some Docker image stores that ID is the same for every platform, so the platform is in the key
+    # too.
+    - name: Cache Perl modules
+      if: inputs.image != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/test-container-usr-local
+        key: |
+          test-container-perl-cache-${{ inputs.platform }}-${{ steps.pull-image.outputs.id }}-${{ hashFiles('dist.ini') }}
+        restore-keys: |
+          test-container-perl-cache-${{ inputs.platform }}-${{ steps.pull-image.outputs.id }}
+
+    - name: Start container
+      if: inputs.image != ''
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        start_container() {
+            docker run \
+                --detach \
+                --name test-container \
+                --platform "$PLATFORM" \
+                --volume "$PWD:/dist" \
+                --volume "$USR_LOCAL:/usr/local" \
+                --workdir /dist \
+                --env DEBIAN_FRONTEND=noninteractive \
+                "$@" \
+                "$IMAGE" \
+                sleep infinity
+        }
+
+        start_container
+
+        # Docker 29.4.2 tried to mitigate CVE-2026-31431 by having its seccomp profile block the
+        # socketcall system call. 32-bit x86 programs make every socket call through that one, so
+        # nothing in such a container can use the network. Docker 29.4.3 took this back, but the
+        # hosted runners still had 29.4.2 when this was written.
+        #
+        # We only turn seccomp off when we see this exact failure, so this stops doing anything
+        # once the runners have a fixed Docker. Turning it off costs us little. The other
+        # platforms run the same tests right on the runner with no container at all.
+        #
+        # This uses nothing outside of perl-base, because without sockets we cannot install
+        # anything else.
+        socket_check='
+            use Errno;
+            use Socket qw( PF_INET SOCK_DGRAM );
+            exit 0 if socket( my $s, PF_INET, SOCK_DGRAM, 0 );
+            print "socket() failed: $!\n";
+            exit( $!{ENOSYS} ? 42 : 0 );
+        '
+        # We look for the check's own exit code, so that some other failure, like a container
+        # that could not start at all, is not blamed on seccomp.
+        status=0
+        docker exec test-container perl -e "$socket_check" || status=$?
+        if [ "$status" -eq 42 ]; then
+            echo "::warning::Docker's seccomp profile blocks socket calls in this container, so it is being restarted with seccomp turned off."
+            docker rm --force test-container
+            start_container --security-opt seccomp=unconfined
+            docker exec test-container perl -e "$socket_check"
+        elif [ "$status" -ne 0 ]; then
+            exit "$status"
+        fi
+
+        echo "TEST_CONTAINER=test-container" >> "$GITHUB_ENV"
+
+        case "$PLATFORM" in
+            linux/386 | linux/arm/*)
+                echo "TEST_CONTAINER_SETARCH=linux32" >> "$GITHUB_ENV"
+                ;;
+        esac
+      env:
+        IMAGE: ${{ inputs.image }}
+        PLATFORM: ${{ inputs.platform }}
+        USR_LOCAL: ${{ runner.temp }}/test-container-usr-local
+
+    # This is the container's version of what the hosted runner images and the set-up-perl action
+    # give the other platforms.
+    - name: Install build tools, perl, and cpm in container
+      if: inputs.image != ''
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        # By default `apt-get update` exits 0 when it cannot fetch an index, and the failure only
+        # shows up as a confusing "Unable to locate package" from the install.
+        apt_get="apt-get --option Acquire::Retries=5 --option APT::Update::Error-Mode=any"
+
+        maybe-in-container $apt_get update
+
+        # cpm needs curl to fetch over https, since Debian's perl has no TLS modules by default.
+        #
+        # The hosted runner images come with the headers for OpenSSL and zlib, and dists have come
+        # to rely on that for deps like Net::SSLeay. We install them here so that a dist which
+        # needs no `apt-packages` on the hosted runners needs none here either.
+        #
+        # The container runs as root and has no need for sudo, but having it lets the workflow use
+        # the same `sudo apt-get` commands for every Linux platform.
+        maybe-in-container $apt_get --yes install --no-install-recommends \
+            build-essential ca-certificates cpanminus curl libssl-dev perl sudo zlib1g-dev
+
+        maybe-in-container cpanm --notest App::cpm

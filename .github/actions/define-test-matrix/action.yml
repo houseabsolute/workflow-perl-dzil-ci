@@ -8,6 +8,8 @@ inputs:
     required: true
   with-windows:
     required: true
+  extra-platforms:
+    default: ""
 
 outputs:
   matrix:
@@ -24,9 +26,11 @@ runs:
       id: define-matrix
       shell: bash
       run: |
-        perl "$ACTION_PATH/define-test-matrix.pl" "$MIN_PERL" "$WITH_THREADS" "$WITH_WINDOWS"
+        perl "$ACTION_PATH/define-test-matrix.pl" "$MIN_PERL" "$WITH_THREADS" "$WITH_WINDOWS" \
+          "$EXTRA_PLATFORMS"
       env:
         ACTION_PATH: ${{ github.action_path }}
         MIN_PERL: ${{ inputs.min-perl }}
         WITH_THREADS: ${{ inputs.with-threads }}
         WITH_WINDOWS: ${{ inputs.with-windows }}
+        EXTRA_PLATFORMS: ${{ inputs.extra-platforms }}

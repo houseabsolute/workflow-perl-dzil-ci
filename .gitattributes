@@ -1,0 +1,2 @@
+# cmd.exe wants CRLF line endings in its scripts, so git must never convert them.
+*.cmd -text
