@@ -70,14 +70,6 @@ my %extra_platforms = (
         'container-platform' => 'linux/386',
     },
 
-    # The CPUs in the ARM64 runners can also run 32-bit ARM code, so this needs no emulation.
-    'linux-armv7' => {
-        name                 => 'Linux (32-bit ARM)',
-        'runs-on'            => $arm64_runner,
-        'container-image'    => $container_image,
-        'container-platform' => 'linux/arm/v7',
-    },
-
     # This is the only big-endian platform here. It is emulated with QEMU, so it is slow.
     'linux-s390x' => {
         name                 => 'Linux (s390x, big-endian)',

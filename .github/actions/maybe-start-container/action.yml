@@ -125,7 +125,7 @@ runs:
         echo "TEST_CONTAINER=test-container" >> "$GITHUB_ENV"
 
         case "$PLATFORM" in
-            linux/386 | linux/arm/*)
+            linux/386)
                 echo "TEST_CONTAINER_SETARCH=linux32" >> "$GITHUB_ENV"
                 ;;
         esac

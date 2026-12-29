@@ -50,9 +50,9 @@ on:
         description:
           "Additional platforms to add to the test matrix, as a string containing a
           whitespace-separated list. The valid values are `linux-arm64`, `linux-i386` (32-bit x86),
-          `linux-armv7` (32-bit ARM), and `linux-s390x` (big-endian, and slow because it is
-          emulated). All but `linux-arm64` run in a Debian container with Debian's perl, so they
-          ignore `min-perl` and install `apt-packages` inside that container."
+          and `linux-s390x` (big-endian, and slow because it is emulated). All but `linux-arm64` run
+          in a Debian container with Debian's perl, so they ignore `min-perl` and install
+          `apt-packages` inside that container."
         type: string
 
 permissions:

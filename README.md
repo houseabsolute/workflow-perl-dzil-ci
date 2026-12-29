@@ -21,7 +21,6 @@ The default test matrix covers Linux on x86-64, macOS on ARM64, and Windows on x
 | ------------- | ----------------------- | ---------------------------------------------- |
 | `linux-arm64` | 64-bit ARM              | On a hosted ARM64 runner, with the latest Perl |
 | `linux-i386`  | 32-bit x86              | In a Debian container on an x86-64 runner      |
-| `linux-armv7` | 32-bit ARM              | In a Debian container on an ARM64 runner       |
 | `linux-s390x` | A 64-bit big-endian CPU | In a Debian container under QEMU emulation     |
 
 ```yaml
@@ -30,13 +29,13 @@ jobs:
     uses: houseabsolute/workflow-perl-dzil-ci/.github/workflows/ci.yml@v0
     with:
       dist: My-Dist
-      extra-platforms: linux-arm64 linux-i386 linux-armv7 linux-s390x
+      extra-platforms: linux-arm64 linux-i386 linux-s390x
 ```
 
 Some things to know about the container platforms:
 
 - They use the perl that Debian ships, so they ignore `min-perl`.
-- Debian builds its 32-bit perls with 64-bit integers. These platforms will catch bugs with 32-bit
+- Debian builds its 32-bit perls with 64-bit integers. So `linux-i386` will catch bugs with 32-bit
   pointers and `size_t`, but not bugs that need a perl with 32-bit integers.
 - They install `apt-packages` inside the container.
 - The tests run as root. Tests that expect a permission error need to skip themselves when run as
