@@ -163,6 +163,9 @@ jobs:
           perl-version: latest
           cache-prefix: build-and-author-tests
           cache-extra: bin
+          # This job installs the dist's own deps on top of what the build job cached, so it needs
+          # a key that changes when those deps do.
+          cache-key-file: cpanfile
 
       - name: Show perl -V
         run: |
@@ -282,6 +285,7 @@ jobs:
           perl-version: ${{ matrix.os-and-perl.perl-version }}
           multi-thread: ${{ matrix.os-and-perl.multi-thread }}
           cache-prefix: test-matrix
+          cache-key-file: cpanfile
         if: "!matrix.os-and-perl.container-image"
 
       # The platforms differ in ways that the job name does not show, like the size of perl's

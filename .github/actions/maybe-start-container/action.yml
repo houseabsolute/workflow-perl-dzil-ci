@@ -57,14 +57,14 @@ runs:
 
     # The modules are built against the perl in the image, so the image ID is part of the key. With
     # some Docker image stores that ID is the same for every platform, so the platform is in the key
-    # too.
+    # too. The modules come from the cpanfile, so that is the file we hash.
     - name: Cache Perl modules
       if: inputs.image != ''
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-container-usr-local
         key: |
-          test-container-perl-cache-${{ inputs.platform }}-${{ steps.pull-image.outputs.id }}-${{ hashFiles('dist.ini') }}
+          test-container-perl-cache-${{ inputs.platform }}-${{ steps.pull-image.outputs.id }}-${{ hashFiles('cpanfile') }}
         restore-keys: |
           test-container-perl-cache-${{ inputs.platform }}-${{ steps.pull-image.outputs.id }}
 

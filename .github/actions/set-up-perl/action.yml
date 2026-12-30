@@ -10,9 +10,9 @@ inputs:
     required: true
   cache-extra:
     default: ""
-  # The deps a job installs do not always come from dist.ini. The lint
-  # workflow installs develop deps from the cpanfile, which can change on its
-  # own when a release regenerates it.
+  # The deps a job installs do not always come from dist.ini. Any job that installs deps from the
+  # cpanfile should name that here, since dzil works out many deps from the code and so the
+  # cpanfile can change when dist.ini does not.
   cache-key-file:
     default: dist.ini
 
