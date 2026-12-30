@@ -18,8 +18,9 @@ runs:
         set -e
         set -x
 
-        tar -xvzf "$DIST"-*.tar.gz
-        mv "$DIST"-*/* .
-        rm -fr "$DIST"-*
+        # We strip the top-level dir instead of moving its contents with a glob, because a glob
+        # would leave behind any dotfiles that the dist ships.
+        tar -xvzf "$DIST"-*.tar.gz --strip-components=1
+        rm -f "$DIST"-*.tar.gz
       env:
         DIST: ${{ inputs.dist }}
