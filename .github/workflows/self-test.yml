@@ -1,0 +1,101 @@
+name: Self-test
+
+# The other workflows in this repo only run when another repo calls them. This one runs them from
+# here, against real dists, so that a change is tested before any caller sees it.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - v0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new push to a PR makes the old run pointless, but every commit on v0 should get its own
+  # result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint this repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # This repo has no cpanfile, so it cannot call lint.yml on itself. That workflow gets
+      # perltidy from the caller's develop deps.
+      - name: Set up Perl
+        uses: $/.github/actions/set-up-perl
+        with:
+          perl-version: latest
+          cache-prefix: self-test-lint
+          # perltidy is installed as a script.
+          cache-extra: bin
+          cache-key-file: precious.toml
+
+      - name: Install mise
+        run: |
+          set -e
+          set -x
+
+          curl https://mise.run | sh
+          mise install
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install perltidy
+        run: cpm install --verbose --show-build-log-on-failure --global Perl::Tidy
+
+      - name: Run precious
+        run: mise exec -- precious lint --all
+
+  test-scripts:
+    name: Test the scripts in this repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tests only need core modules, so the runner's own perl will do.
+      - name: Run tests
+        run: prove -v t/
+
+  # The dists below are pinned to release tags so that a failure here points at this repo and not
+  # at a change in the dist.
+
+  # A pure Perl dist with the default test matrix, plus a threaded perl.
+  ci-time-local:
+    name: CI for Time-Local
+    uses: $/.github/workflows/ci.yml
+    with:
+      dist: Time-Local
+      repository: houseabsolute/Time-Local
+      repository-ref: v1.37
+      with-threads: true
+
+  lint-time-local:
+    name: Lint for Time-Local
+    uses: $/.github/workflows/lint.yml
+    with:
+      repository: houseabsolute/Time-Local
+      repository-ref: v1.37
+
+  # An XS dist with a lot of deps, on every extra platform. This is the only job that runs the
+  # container and QEMU code.
+  ci-datetime:
+    name: CI for DateTime
+    uses: $/.github/workflows/ci.yml
+    with:
+      dist: DateTime
+      repository: houseabsolute/DateTime.pm
+      repository-ref: v1.70
+      with-threads: true
+      extra-platforms: linux-arm64 linux-i386 linux-s390x

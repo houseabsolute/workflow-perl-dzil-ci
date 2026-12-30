@@ -12,6 +12,17 @@ on:
           "Deprecated and ignored. This workflow now finds its own actions without it. It is still
           accepted so that existing callers keep working."
         type: string
+      repository:
+        description:
+          "The repository to check out, as `owner/name`. This defaults to the repository that called
+          this workflow. It exists so that this workflow's own repo can test itself against a real
+          dist."
+        type: string
+      repository-ref:
+        description:
+          "The branch, tag, or SHA to check out. This defaults to the ref that triggered the run, or
+          to the default branch when `repository` names some other repository."
+        type: string
       min-perl:
         description: "The minimum version of Perl to test with."
         type: string
@@ -66,6 +77,8 @@ jobs:
       - name: Check out Perl project repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.repository-ref }}
           persist-credentials: false
 
       - name: Set up Perl
