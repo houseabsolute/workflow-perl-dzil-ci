@@ -39,28 +39,23 @@ runs:
       shell: pwsh
       run: cpanm --notest App::cpm
 
-    - name: Get Strawberry Perl version and hash (Windows)
+    - name: Get Strawberry Perl hash (Windows)
       id: perl-info-windows
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        $version = perl -e 'use Config; print $Config{version}'
         $sha256 = [System.Security.Cryptography.SHA256]::Create()
         $bytes = [System.Text.Encoding]::UTF8.GetBytes((perl -V | Out-String))
         $hash = [System.BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace('-', '').ToLower()
-        "version=$version" | Out-File -Append -FilePath $env:GITHUB_OUTPUT
         "hash=$hash" | Out-File -Append -FilePath $env:GITHUB_OUTPUT
 
-    - name: Get Perl version and hash (Linux/macOS)
+    - name: Get Perl hash (Linux/macOS)
       id: perl-info-unix
       if: runner.os != 'Windows'
       shell: bash
       run: |
         HASH=$(perl -V | perl -MDigest::SHA=sha256_hex -0777 -e 'print sha256_hex(<STDIN>)')
-        echo "version=$PERL_VERSION" >> "$GITHUB_OUTPUT"
         echo "hash=$HASH" >> "$GITHUB_OUTPUT"
-      env:
-        PERL_VERSION: ${{ steps.set-up-perl.outputs.perl-version }}
 
     - name: Define cache paths (Windows)
       id: define-cache-paths-windows
@@ -70,12 +65,11 @@ runs:
       # actions/cache is concerned, so nothing would ever be saved.
       shell: pwsh
       run: |
-        perl "$env:ACTION_PATH/define-cache-paths.pl" "$env:PERL_VERSION" "$env:CACHE_EXTRA"
+        perl "$env:ACTION_PATH/define-cache-paths.pl" "$env:CACHE_EXTRA"
       env:
         # We take this from the context and not from $GITHUB_ACTION_PATH, because some runner
         # versions have set that variable to the wrong action's path inside a composite action.
         ACTION_PATH: ${{ github.action_path }}
-        PERL_VERSION: ${{ steps.perl-info-windows.outputs.version }}
         CACHE_EXTRA: ${{ inputs.cache-extra }}
 
     - name: Define cache paths (Linux/macOS)
@@ -83,10 +77,9 @@ runs:
       if: runner.os != 'Windows'
       shell: bash
       run: |
-        perl "$ACTION_PATH/define-cache-paths.pl" "$PERL_VERSION" "$CACHE_EXTRA"
+        perl "$ACTION_PATH/define-cache-paths.pl" "$CACHE_EXTRA"
       env:
         ACTION_PATH: ${{ github.action_path }}
-        PERL_VERSION: ${{ steps.perl-info-unix.outputs.version }}
         CACHE_EXTRA: ${{ inputs.cache-extra }}
 
     - name: Cache Perl modules
