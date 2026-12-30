@@ -65,14 +65,23 @@ on:
           in a Debian container with Debian's perl, so they ignore `min-perl` and install
           `apt-packages` inside that container."
         type: string
+      test-timeout-minutes:
+        description:
+          "How long each job in the test matrix may run before it is cancelled. Raise this for a
+          dist with a slow test suite, or one with many XS deps to compile on an emulated platform."
+        type: number
+        default: 60
 
 permissions:
   contents: read
 
+# Without a timeout a job that hangs holds its runner for six hours, which is GitHub's default. The
+# limits below are several times what a run with a cold cache needs.
 jobs:
   build-release-tarball:
     name: Build release tarball
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out Perl project repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +138,7 @@ jobs:
   define-matrix:
     name: Define test matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.define-matrix.outputs.matrix }}
     steps:
@@ -151,6 +161,7 @@ jobs:
     needs: build-release-tarball
     name: Author tests with Perl latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Install extra apt packages
         run: |
@@ -234,6 +245,7 @@ jobs:
       - define-matrix
     name: ${{ matrix.os-and-perl.name }}
     runs-on: ${{ matrix.os-and-perl.runs-on }}
+    timeout-minutes: ${{ inputs.test-timeout-minutes }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.define-matrix.outputs.matrix) }}
@@ -366,6 +378,7 @@ jobs:
       - define-matrix
       - test-matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # We require every result to be "success" instead of looking for "failure" or "cancelled".
       # When a matrix job never gets a runner, GitHub reports the result as "abandoned". There may

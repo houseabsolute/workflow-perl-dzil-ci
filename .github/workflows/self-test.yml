@@ -22,6 +22,7 @@ jobs:
   lint:
     name: Lint this repo
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,6 +59,7 @@ jobs:
   test-scripts:
     name: Test the scripts in this repo
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
