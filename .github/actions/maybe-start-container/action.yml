@@ -164,4 +164,5 @@ runs:
         maybe-in-container $apt_get --yes install --no-install-recommends \
             build-essential ca-certificates cpanminus curl libssl-dev perl sudo zlib1g-dev
 
-        maybe-in-container cpanm --notest App::cpm
+        # By default, cpanm downloads over plain http.
+        maybe-in-container cpanm --from https://www.cpan.org --notest App::cpm

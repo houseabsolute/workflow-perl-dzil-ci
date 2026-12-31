@@ -72,7 +72,8 @@ runs:
     - name: Install cpm (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
-      run: cpanm --notest App::cpm
+      # By default, cpanm downloads over plain http.
+      run: cpanm --from https://www.cpan.org --notest App::cpm
 
     - name: Get Strawberry Perl hash (Windows)
       id: perl-info-windows
