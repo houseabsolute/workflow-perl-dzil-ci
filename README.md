@@ -12,6 +12,58 @@ This workflow is designed to help me test my Perl projects, all of which use
 - Downloads that tarball and runs all of the tests including author, dev, etc.
 - Downloads that tarball and runs the normal tests on a variety of platforms and Perls.
 
+## How Do I Use It?
+
+Put this in `.github/workflows/ci.yml` in your dist's repo:
+
+```yaml
+name: Run tests
+
+on:
+  - pull_request
+  - push
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: houseabsolute/workflow-perl-dzil-ci/.github/workflows/ci.yml@v0
+    with:
+      dist: My-Dist
+```
+
+The tarball that `dzil` builds needs to have a `cpanfile`, a `Makefile.PL`, and tests in both `t/`
+and `xt/`.
+
+`v0` is a branch, so you get changes as soon as I merge them. If you don't want that, use a commit
+SHA instead.
+
+The last job is named `CI Passed`, and it only succeeds if every other job did. If you want a
+ruleset to require passing tests, you can require just that one check. With the example above, its
+full name is `ci / CI Passed`.
+
+### Inputs
+
+Only `dist` is required. Inputs that take a list want a string with whitespace between the values.
+
+| Input                           | Default  | What it does                                                                                                 |
+| ------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `dist`                          |          | The name of the dist, like `My-Dist`. This must match the start of the release tarball's file name.          |
+| `min-perl`                      | `5.24.4` | The oldest Perl to test with on Linux, with all three parts of the version. The latest is always tested too. |
+| `with-threads`                  | `false`  | Also test on Linux with the latest Perl built with threads.                                                  |
+| `with-windows`                  | `true`   | Test on Windows. Turn this off if the dist needs a system library that is hard to get there.                 |
+| `extra-platforms`               |          | A list of more platforms to test on. See [below](#testing-on-more-platforms).                                |
+| `additional-modules`            |          | A list of extra modules to install before running the tests.                                                 |
+| `apt-packages`                  |          | A list of apt packages to install for the author tests and for every Linux test job.                         |
+| `apt-packages-for-author-tests` |          | A list of apt packages to install for just the author tests.                                                 |
+| `brew-packages`                 |          | A list of Homebrew packages to install for the macOS tests.                                                  |
+| `parallel-tests`                | `true`   | Run test files in parallel. Turn this off if the tests get in each other's way.                              |
+| `test-timeout-minutes`          | `60`     | How long each job in the test matrix can run before it is cancelled.                                         |
+
+There are also `repository` and `repository-ref` inputs, which are there so this repo can test
+itself against real dists.
+
 ## Testing on More Platforms
 
 The default test matrix covers Linux on x86-64, macOS on ARM64, and Windows on x86-64. The
@@ -45,6 +97,35 @@ Some things to know about the container platforms:
   warning to the run.
 - `linux-s390x` is emulated, so it is much slower than the others. This matters most for dists with
   a lot of XS deps to compile.
+
+## Linting
+
+There is a second workflow that runs `precious lint --all` on your repo, using
+[`precious`](https://github.com/houseabsolute/precious). Put this in `.github/workflows/lint.yml`:
+
+```yaml
+name: Lint
+
+on:
+  - pull_request
+  - push
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    uses: houseabsolute/workflow-perl-dzil-ci/.github/workflows/lint.yml@v0
+```
+
+Your repo needs to have these files checked in:
+
+- A `precious.toml` that says what to run.
+- A `mise.toml` that installs `precious` and any other tools it runs that don't come from CPAN.
+- A `cpanfile`. The workflow installs everything in it, including develop deps, so that is where
+  tools like `perltidy` and `perlcritic` should come from.
+
+If installing those deps needs any apt packages, list them in the `apt-packages` input.
 
 ## Can I Use This Too?
 
