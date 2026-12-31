@@ -31,8 +31,43 @@ runs:
     - name: Install latest Strawberry Perl (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
-      # choco upgrade installs if not present, upgrades if already installed.
-      run: choco upgrade strawberryperl --no-progress -y
+      # The runner comes with Strawberry Perl, but usually not the latest one. Upgrading it with
+      # Strawberry's installer takes about four minutes, so we unpack the portable version instead.
+      #
+      # The only values this adds to the $PATH are directories that we just made, and nothing that a
+      # caller or a PR controls, so that is safe.
+      run: | # zizmor: ignore[github-env]
+        # Without this, PowerShell carries on after a command fails.
+        $PSNativeCommandUseErrorActionPreference = $true
+
+        # We look for the highest version instead of asking GitHub for the latest release, because
+        # that goes by date, and Strawberry still makes new releases of older Perls.
+        #
+        # Strawberry doesn't always mark development and test builds as prereleases, so we also skip
+        # odd minor versions, which are development Perls, and tags that start with "dev_".
+        $releases = gh api "repos/StrawberryPerl/Perl-Dist-Strawberry/releases?per_page=100" |
+            ConvertFrom-Json
+        $name_re = '^strawberry-perl-(\d+\.\d*[02468]\.[\d.]+)-64bit-portable\.zip$'
+        $asset = $releases |
+            Where-Object { !$_.prerelease -and $_.tag_name -notmatch '^dev_' } |
+            ForEach-Object { $_.assets } |
+            Where-Object { $_.name -match $name_re } |
+            Sort-Object { [version]($_.name -replace $name_re, '$1') } |
+            Select-Object -Last 1
+        if (!$asset) {
+            throw "Could not find a portable Strawberry Perl release"
+        }
+
+        $dir = "$env:RUNNER_TEMP\strawberry-perl"
+        curl.exe --fail --silent --show-error --location --retry 5 --output "$dir.zip" $asset.browser_download_url
+        7z x "$dir.zip" "-o$dir" -y -bso0 -bsp0
+        Remove-Item "$dir.zip"
+
+        "$dir\c\bin", "$dir\perl\bin", "$dir\perl\site\bin" |
+            Out-File -Append -FilePath $env:GITHUB_PATH
+      env:
+        # The API's limit for requests without a token is shared by everything on the runner's IP.
+        GH_TOKEN: ${{ github.token }}
 
     - name: Install cpm (Windows)
       if: runner.os == 'Windows'
