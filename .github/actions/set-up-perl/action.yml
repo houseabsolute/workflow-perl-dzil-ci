@@ -72,8 +72,19 @@ runs:
     - name: Install cpm (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
-      # By default, cpanm downloads over plain http.
-      run: cpanm --from https://www.cpan.org --notest App::cpm
+      # By default, cpanm uses plain http. These are the servers that cpm itself uses, over https.
+      #
+      # We don't use the shorter --from option, because with that cpanm always downloads CPAN's
+      # whole index. That file is big and changes all the time, and www.cpan.org sometimes sends
+      # only the first part of it when it has just changed.
+      run:
+        cpanm --cpanmetadb https://cpanmetadb.plackperl.org/v1.0/ --mirror https://cpan.metacpan.org
+        --notest App::cpm
+      env:
+        # When cpanm can't look up a module on the first server, it asks MetaCPAN's API over plain
+        # http, and no option changes that address. A name that ends in .invalid never exists, so
+        # with this proxy that fails at once, and cpanm goes on with the mirror.
+        http_proxy: http://no-plain-http.invalid
 
     - name: Get Strawberry Perl hash (Windows)
       id: perl-info-windows

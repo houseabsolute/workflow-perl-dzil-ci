@@ -164,5 +164,7 @@ runs:
         maybe-in-container $apt_get --yes install --no-install-recommends \
             build-essential ca-certificates cpanminus curl libssl-dev perl sudo zlib1g-dev
 
-        # By default, cpanm downloads over plain http.
-        maybe-in-container cpanm --from https://www.cpan.org --notest App::cpm
+        # The set-up-perl action explains these options and the proxy.
+        maybe-in-container env http_proxy=http://no-plain-http.invalid \
+            cpanm --cpanmetadb https://cpanmetadb.plackperl.org/v1.0/ \
+            --mirror https://cpan.metacpan.org --notest App::cpm

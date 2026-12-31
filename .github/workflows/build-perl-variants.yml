@@ -211,8 +211,10 @@ jobs:
           #
           # Without PERL_MM_USE_DEFAULT, cpan asks questions the first time that it runs.
           maybe-in-container env PERL_MM_USE_DEFAULT=1 "$PREFIX/bin/cpan" -T App::cpanminus
-          # By default, cpanm downloads over plain http.
-          maybe-in-container "$PREFIX/bin/cpanm" --from https://www.cpan.org --notest App::cpm
+          # The set-up-perl action explains these options and the proxy.
+          maybe-in-container env http_proxy=http://no-plain-http.invalid \
+            "$PREFIX/bin/cpanm" --cpanmetadb https://cpanmetadb.plackperl.org/v1.0/ \
+            --mirror https://cpan.metacpan.org --notest App::cpm
 
       - name: Pack Perl
         run: |
