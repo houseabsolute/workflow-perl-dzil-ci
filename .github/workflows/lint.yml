@@ -65,14 +65,13 @@ jobs:
           cache-key-file: cpanfile
 
       - name: Install mise
-        run: |
-          set -e
-          set -x
-
-          curl https://mise.run | sh
-          mise install
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          # These would put the tools and environment variables from mise.toml into every later
+          # step, which could replace the Perl we just set up. The steps that want them use
+          # `mise exec`.
+          add_shims_to_path: false
+          env: false
 
       # perlcritic, perltidy, podchecker, and podtidy are develop deps, so
       # `--with-all` is what pulls them in.
