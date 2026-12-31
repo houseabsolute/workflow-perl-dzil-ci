@@ -338,12 +338,34 @@ jobs:
         run: |
           maybe-in-container cpm install --verbose --show-build-log-on-failure --global --cpanfile ./cpanfile
 
-      - name: Install additional deps
+      # When cpm is given no modules it installs the cpanfile's deps and succeeds, so a mistake in
+      # passing the list does not fail by itself. That is why these steps check for the modules
+      # afterwards. The check skips anything that is not a plain module name, because cpm also
+      # accepts versions, URLs, and paths.
+      - name: Install additional deps (Linux/macOS)
+        shell: bash
         run: |
           maybe-in-container cpm install --verbose --show-build-log-on-failure --global $ADDITIONAL_MODULES
+          maybe-in-container perl -MModule::Metadata -e 'die qq{No modules were given\n} if !@ARGV; die qq{The module list was not split\n} if grep { /\s/ } @ARGV; Module::Metadata->new_from_module($_) or die qq{$_ is not installed\n} for grep { /^\w+(?:::\w+)*$/ } @ARGV' -- $ADDITIONAL_MODULES
         env:
           ADDITIONAL_MODULES: ${{ inputs.additional-modules }}
-        if: "inputs.additional-modules != ''"
+        if: "inputs.additional-modules != '' && !contains(matrix.os-and-perl.runs-on, 'windows')"
+
+      - name: Install additional deps (Windows)
+        # If we use bash on windows, cpm blows up in weird ways from missing prereqs.
+        shell: pwsh
+        run: |
+          # PowerShell passes a string to a command as one argument, even if it has spaces in it.
+          $modules = @(-split $env:ADDITIONAL_MODULES)
+
+          cpm install --verbose --show-build-log-on-failure --global @modules
+          # PowerShell carries on after a command fails.
+          if ($LastExitCode -ne 0) { exit $LastExitCode }
+
+          perl -MModule::Metadata -e 'die qq{No modules were given\n} if !@ARGV; die qq{The module list was not split\n} if grep { /\s/ } @ARGV; Module::Metadata->new_from_module($_) or die qq{$_ is not installed\n} for grep { /^\w+(?:::\w+)*$/ } @ARGV' -- @modules
+        env:
+          ADDITIONAL_MODULES: ${{ inputs.additional-modules }}
+        if: "inputs.additional-modules != '' && contains(matrix.os-and-perl.runs-on, 'windows')"
 
       # Windows sets NUMBER_OF_PROCESSORS itself, and Linux and macOS both have getconf. A
       # container can use all of the runner's cores, so the runner's count is right for it too.

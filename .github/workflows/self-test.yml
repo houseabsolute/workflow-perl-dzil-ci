@@ -82,6 +82,10 @@ jobs:
       repository: houseabsolute/Time-Local
       repository-ref: v1.37
       with-threads: true
+      # Time-Local does not need these. There are two of them to test that the list is split up, and
+      # they are obscure so that no runner or perl comes with them already installed. Once they are
+      # in a saved module cache, though, they can be there even if the install step did nothing.
+      additional-modules: List::Compare Text::Roman
 
   lint-time-local:
     name: Lint for Time-Local
