@@ -14,6 +14,10 @@ inputs:
   # code itself.
   qemu:
     default: ""
+  # This caches everything in the container's /usr/local, and any job with the same image can get
+  # that cache. So a job that puts more than modules in there has to turn this off.
+  cache-modules:
+    default: true
 
 runs:
   using: composite
@@ -59,7 +63,7 @@ runs:
     # some Docker image stores that ID is the same for every platform, so the platform is in the key
     # too. The modules come from the cpanfile, so that is the file we hash.
     - name: Cache Perl modules
-      if: inputs.image != ''
+      if: inputs.image != '' && inputs.cache-modules == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-container-usr-local

@@ -1,0 +1,159 @@
+name: Build Perl variants
+
+# This builds Perls with options that change how Perl itself works, like the size of its numbers.
+# Building one takes minutes, so we want to do it once and keep the result, and then testing a dist
+# with it only takes a download.
+#
+# For now this only builds and checks them. The results are artifacts of the run, and GitHub deletes
+# those after 90 days, so nothing should use them yet.
+
+on:
+  pull_request:
+    paths:
+      - .github/actions/maybe-start-container/**
+      - .github/scripts/check-perl-variant.pl
+      - .github/workflows/build-perl-variants.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new push to a PR makes the old run pointless.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Without this, a step carries on when a command that pipes its output to another one fails.
+    shell: bash
+
+env:
+  PERL_VERSION: 5.44.0
+  PERL_SHA256: 3b855066b92491cb40e86affb1ca57d1a388aa43e51b91c7806a32c2f65f96c3
+
+jobs:
+  build:
+    name: Build ${{ matrix.variant }}
+    # A Perl built here may not run on an older Ubuntu. So this should not be newer than the version
+    # that ubuntu-latest points to, since that is where the tests run.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      # This lets us see every variant that is broken, not just the first one.
+      fail-fast: false
+      matrix:
+        include:
+          - variant: debugging
+            configure-args: -DDEBUGGING
+          # Debian's 32-bit Perl has 64-bit integers, and this one does not. It is built in a
+          # container and not with the runner's own compiler, because a dist that is tested with it
+          # may need C libraries too, and only a 32-bit system has 32-bit packages for all of them.
+          #
+          # The prefix is /usr/local because the container's $PATH has /usr/local/bin before
+          # /usr/bin, so commands like perl and prove find this Perl and not Debian's.
+          - variant: int32
+            configure-args: -Uuse64bitint
+            container-image: docker.io/library/debian:trixie
+            container-platform: linux/386
+            prefix: /usr/local
+          - variant: longdouble
+            configure-args: -Duselongdouble
+          - variant: quadmath
+            configure-args: -Dusequadmath
+          - variant: threads-debugging
+            configure-args: -Dusethreads -DDEBUGGING
+    env:
+      CONFIGURE_ARGS: ${{ matrix.configure-args }}
+      # A Perl only works in the directory that it was built for. The tests can create this one
+      # without sudo.
+      PREFIX:
+        ${{ matrix.prefix || format('/opt/hostedtoolcache/perl-variants/{0}', matrix.variant) }}
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start container if this variant needs one
+        uses: $/.github/actions/maybe-start-container
+        with:
+          image: ${{ matrix.container-image }}
+          platform: ${{ matrix.container-platform }}
+          cache-modules: false
+
+      - name: Build Perl
+        run: |
+          set -x
+
+          curl --fail --silent --show-error --location --retry 5 --output perl.tar.gz \
+            "https://www.cpan.org/src/5.0/perl-$PERL_VERSION.tar.gz"
+          echo "$PERL_SHA256  perl.tar.gz" | sha256sum --check --quiet
+          mkdir source
+          tar -xzf perl.tar.gz -C source --strip-components=1
+
+          # Apart from the variant's own options, these are the ones that actions-setup-perl builds
+          # with. So when a test fails only with this Perl, the likely reason is the variant's own
+          # options.
+          read -ra args <<<"$CONFIGURE_ARGS"
+          maybe-in-container env --chdir=source ./Configure -des -Dprefix="$PREFIX" \
+            -Dscriptdir="$PREFIX/bin" -Dman1dir=none -Dman3dir=none \
+            -Dcccdlflags=-fPIC -Duseshrplib "${args[@]}"
+          maybe-in-container make -C source -j "$(nproc)"
+
+          # The container already has a cpm for Debian's own Perl in here, and that must not end up
+          # in the tarball.
+          maybe-in-container mkdir -p "$PREFIX"
+          maybe-in-container find "$PREFIX" -mindepth 1 -delete
+          maybe-in-container make -C source install
+
+      - name: Install cpm
+        run: |
+          set -x
+
+          # The cpan client that comes with Perl also installs everything that cpm's deps recommend
+          # or need for their own tests, like Path::Tiny. Then a dist that forgets to declare
+          # Path::Tiny would still pass with this Perl. With --notest, cpanm only installs what cpm
+          # really needs, and cpanm has no deps of its own.
+          #
+          # Without PERL_MM_USE_DEFAULT, cpan asks questions the first time that it runs.
+          maybe-in-container env PERL_MM_USE_DEFAULT=1 "$PREFIX/bin/cpan" -T App::cpanminus
+          # By default, cpanm downloads over plain http.
+          maybe-in-container "$PREFIX/bin/cpanm" --from https://www.cpan.org --notest App::cpm
+
+      - name: Pack Perl
+        run: |
+          set -x
+
+          mkdir packed
+          # The container has no zstd.
+          maybe-in-container tar -cf - -C "$PREFIX" . | zstd > "packed/$TARBALL"
+        env:
+          TARBALL: perl-${{ env.PERL_VERSION }}-${{ matrix.variant }}.tar.zst
+
+      - name: Check the packed Perl
+        run: |
+          set -x
+
+          # Without this, the check could pass by using something that is not in the tarball.
+          maybe-in-container rm -rf source
+          maybe-in-container find "$PREFIX" -mindepth 1 -delete
+
+          zstd -dc packed/*.tar.zst | maybe-in-container tar -xf - -C "$PREFIX"
+
+          read -ra args <<<"$CONFIGURE_ARGS"
+          maybe-in-container "$PREFIX/bin/perl" .github/scripts/check-perl-variant.pl "${args[@]}"
+          # This shows that cpm works and that this Perl can build an XS module. We use List::Util
+          # because most of the variants change how numbers work, and it has many tests for that. It
+          # also comes with Perl, so it should work with every new release. But that is also why we
+          # need --reinstall, since cpm does nothing if Perl's own copy is new enough.
+          maybe-in-container "$PREFIX/bin/cpm" install \
+            --verbose --show-build-log-on-failure --global --reinstall --test List::Util
+
+      - name: Save the packed Perl
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packed-${{ matrix.variant }}
+          path: packed/
+          # The tarball is already compressed.
+          compression-level: 0
