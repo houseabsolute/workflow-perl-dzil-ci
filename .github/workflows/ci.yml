@@ -65,6 +65,14 @@ on:
           in a Debian container with Debian's perl, so they ignore `min-perl` and install
           `apt-packages` inside that container."
         type: string
+      perl-variants:
+        description:
+          "Perls with unusual build options to add to the test matrix, as a string containing a
+          whitespace-separated list. The valid values are `debugging`, `int32` (32-bit integers),
+          `longdouble`, `quadmath`, and `threads-debugging`. They are all the latest stable Perl, so
+          they ignore `min-perl`. `int32` runs in a 32-bit Debian container, and `apt-packages` are
+          installed inside that container."
+        type: string
       test-timeout-minutes:
         description:
           "How long each job in the test matrix may run before it is cancelled. Raise this for a
@@ -156,6 +164,7 @@ jobs:
           with-threads: ${{ inputs.with-threads }}
           with-windows: ${{ inputs.with-windows }}
           extra-platforms: ${{ inputs.extra-platforms }}
+          perl-variants: ${{ inputs.perl-variants }}
 
       - name: Show matrix
         run: |
@@ -244,15 +253,26 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.define-matrix.outputs.matrix) }}
 
-    # Some platforms from `extra-platforms` have no hosted runner, so they run in a container. Every
-    # step that can runs its commands with `maybe-in-container`, which runs them in that container
-    # if there is one and on the runner if not. That keeps the steps the same for every platform.
+    # Some platforms from `extra-platforms` have no hosted runner, so they run in a container, and
+    # so does the 32-bit Perl from `perl-variants`. Every step that can runs its commands with
+    # `maybe-in-container`, which runs them in that container if there is one and on the runner if
+    # not. That keeps the steps the same for every platform.
     steps:
-      # This comes first because the container's cache key needs the dist's files.
+      # This comes first because the cache keys need the dist's files.
       - name: Download and unpack release tarball
         uses: $/.github/actions/download-and-unpack-release-tarball
         with:
           dist: ${{ inputs.dist }}
+
+      # If this Perl is for a container, it has to be there before the container starts.
+      - name: Set up Perl variant
+        uses: $/.github/actions/set-up-perl-variant
+        with:
+          url: ${{ matrix.os-and-perl.perl-url }}
+          sha256: ${{ matrix.os-and-perl.perl-sha256 }}
+          prefix: ${{ matrix.os-and-perl.perl-prefix }}
+          in-container: ${{ matrix.os-and-perl.container-image != '' }}
+        if: matrix.os-and-perl.perl-url
 
       - name: Start container if this platform needs one
         uses: $/.github/actions/maybe-start-container
@@ -260,6 +280,8 @@ jobs:
           image: ${{ matrix.os-and-perl.container-image }}
           platform: ${{ matrix.os-and-perl.container-platform }}
           qemu: ${{ matrix.os-and-perl.qemu }}
+          # The set-up-perl-variant action has a cache of its own.
+          cache-modules: ${{ !matrix.os-and-perl.perl-url }}
 
       # Windows has no equivalent. A dist that needs a system library there
       # should set `with-windows: false` instead.
@@ -298,7 +320,18 @@ jobs:
           multi-thread: ${{ matrix.os-and-perl.multi-thread }}
           cache-prefix: test-matrix
           cache-key-file: cpanfile
-        if: "!matrix.os-and-perl.container-image"
+        if: "!matrix.os-and-perl.container-image && !matrix.os-and-perl.perl-url"
+
+      # If we got some other Perl by mistake, the tests would most likely still pass, and nobody
+      # would notice.
+      - name: Check that we use the Perl variant
+        run: |
+          set -x
+
+          [ "$(maybe-in-container perl -MConfig -e 'print $Config{prefix}')" = "$PREFIX" ]
+        env:
+          PREFIX: ${{ matrix.os-and-perl.perl-prefix }}
+        if: matrix.os-and-perl.perl-url
 
       # The platforms differ in ways that the job name does not show, like the size of perl's
       # integers and floats, so this is here to check when a test fails on just one of them.

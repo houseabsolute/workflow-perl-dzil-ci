@@ -2,14 +2,19 @@ use strict;
 use warnings;
 use autodie;
 
-use JSON::PP qw( encode_json );
+use JSON::PP   qw( decode_json encode_json );
+use List::Util qw( uniq );
 
 my $min_perl     = shift;
 my $with_threads = shift;
 my $with_windows = shift;
 
-# Whitespace-separated, like the other list inputs to this workflow.
-my @extra_platforms = grep {length} split /\s+/, shift // q{};
+# These are whitespace-separated, like the other list inputs to this workflow.
+my @extra_platforms = uniq grep {length} split /\s+/, shift // q{};
+my @perl_variants   = uniq grep {length} split /\s+/, shift // q{};
+
+# This file only exists if there are any @perl_variants.
+my $perl_variants_file = shift;
 
 my @jobs = (
     {
@@ -80,13 +85,36 @@ my %extra_platforms = (
     },
 );
 
-my %seen;
-for my $platform ( grep { !$seen{$_}++ } @extra_platforms ) {
+for my $platform (@extra_platforms) {
     my $job = $extra_platforms{$platform}
         or die
         "Unknown platform in extra-platforms: $platform. Valid values are: "
         . join( q{, }, sort keys %extra_platforms ) . "\n";
     push @jobs, $job;
+}
+
+if (@perl_variants) {
+    open my $fh, '<', $perl_variants_file;
+    my $perls = decode_json( do { local $/; <$fh> } );
+    close $fh;
+
+    for my $variant (@perl_variants) {
+        my $perl = $perls->{$variant}
+            or die
+            "Unknown Perl in perl-variants: $variant. Valid values are: "
+            . join( q{, }, sort keys %{$perls} ) . "\n";
+        push @jobs, {
+            name          => "Linux ($variant Perl)",
+            'runs-on'     => 'ubuntu-latest',
+            'perl-prefix' => $perl->{prefix},
+            'perl-sha256' => $perl->{sha256},
+            'perl-url'    => $perl->{url},
+
+            # Most of the Perls run right on the runner, and then the file does not have these.
+            map { $_ => $perl->{$_} }
+                grep { $perl->{$_} } qw( container-image container-platform ),
+        };
+    }
 }
 
 my %matrix = (

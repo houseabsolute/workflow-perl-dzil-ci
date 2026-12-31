@@ -72,7 +72,7 @@ jobs:
   # The dists below are pinned to release tags so that a failure here points at this repo and not
   # at a change in the dist.
 
-  # A pure Perl dist with the default test matrix, plus a threaded perl.
+  # A pure Perl dist with the default test matrix, plus a threaded perl and a Perl variant.
   ci-time-local:
     name: CI for Time-Local
     uses: $/.github/workflows/ci.yml
@@ -85,6 +85,9 @@ jobs:
       # they are obscure so that no runner or perl comes with them already installed. Once they are
       # in a saved module cache, though, they can be there even if the install step did nothing.
       additional-modules: List::Compare Text::Roman
+      # This one is here because DateTime v1.70 has a test that fails with it. See
+      # https://github.com/houseabsolute/DateTime.pm/issues/161.
+      perl-variants: quadmath
 
   lint-time-local:
     name: Lint for Time-Local
@@ -93,8 +96,8 @@ jobs:
       repository: houseabsolute/Time-Local
       repository-ref: v1.37
 
-  # An XS dist with a lot of deps, on every extra platform. This is the only job that runs the
-  # container and QEMU code.
+  # An XS dist with a lot of deps, on every extra platform and with the other Perl variants. This is
+  # the only job that runs the container and QEMU code.
   ci-datetime:
     name: CI for DateTime
     uses: $/.github/workflows/ci.yml
@@ -110,3 +113,4 @@ jobs:
         tree
       apt-packages-for-author-tests: sl
       extra-platforms: linux-arm64 linux-i386 linux-s390x
+      perl-variants: debugging int32 longdouble threads-debugging

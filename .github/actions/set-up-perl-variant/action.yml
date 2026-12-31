@@ -1,0 +1,69 @@
+name: Set Up Perl Variant
+description:
+  "Sets up a Perl that the build-perl-variants workflow has published, and sets up caching for the
+  modules that get installed with it"
+
+inputs:
+  url:
+    required: true
+  sha256:
+    required: true
+  # A Perl only works in the directory that it was built for, and this is that directory.
+  prefix:
+    required: true
+  # If this is true, the Perl is for the container that the maybe-start-container action starts. The
+  # prefix has to be /usr/local then. This action also has to run before that one, because what the
+  # container installs in there belongs to root, and we could not replace that with our cache.
+  in-container:
+    default: false
+
+runs:
+  using: composite
+  steps:
+    - name: Download and unpack Perl
+      id: unpack
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        tarball="$RUNNER_TEMP/perl-variant.tar.zst"
+        curl --fail --silent --show-error --location --retry 5 --output "$tarball" "$URL"
+        echo "$SHA256  $tarball" | sha256sum --check --quiet
+
+        mkdir -p "$DIR"
+        tar -xf "$tarball" -C "$DIR"
+        rm "$tarball"
+
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+      env:
+        # The maybe-start-container action mounts this directory as the container's /usr/local.
+        DIR: >-
+          ${{ inputs.in-container == 'true' && format('{0}/test-container-usr-local', runner.temp)
+          || inputs.prefix }}
+        SHA256: ${{ inputs.sha256 }}
+        URL: ${{ inputs.url }}
+
+    # Modules are installed right next to the ones that come with Perl, so this caches all of it. It
+    # comes after we unpack Perl because the cache can have newer versions of Perl's own files, like
+    # the prove script.
+    #
+    # The modules are built against this Perl, so its checksum is part of the key. They come from
+    # the cpanfile, so that is the file we hash.
+    - name: Cache Perl and its modules
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.unpack.outputs.dir }}
+        key: perl-variant-cache-${{ inputs.sha256 }}-${{ hashFiles('cpanfile') }}
+        restore-keys: perl-variant-cache-${{ inputs.sha256 }}
+
+    # The container's $PATH already has /usr/local/bin before the directory with Debian's perl.
+    #
+    # The value we add comes from this repo's own release and not from a caller or a PR, so this is
+    # safe.
+    - name: Add Perl to the $PATH
+      if: inputs.in-container != 'true'
+      shell: bash
+      run: echo "$PREFIX/bin" >> "$GITHUB_PATH" # zizmor: ignore[github-env]
+      env:
+        PREFIX: ${{ inputs.prefix }}

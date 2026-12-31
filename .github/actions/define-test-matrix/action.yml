@@ -10,6 +10,8 @@ inputs:
     required: true
   extra-platforms:
     default: ""
+  perl-variants:
+    default: ""
 
 outputs:
   matrix:
@@ -22,15 +24,52 @@ outputs:
 runs:
   using: composite
   steps:
+    # We look this up once here, and not in each test job, so that every job in a run gets its Perl
+    # from the same release. That is also true if some of them are run again days later.
+    #
+    # The repo's name is fixed because `github.repository` is the repo that called the workflow.
+    - name: Get the list of prebuilt Perls
+      if: inputs.perl-variants != ''
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        # We do not ask GitHub for the latest release, because this repo may also get releases that
+        # have no Perls in them.
+        #
+        # Reverting a change to the build does not bring back the Perls from before that change.
+        # Their release is still there, so nothing new is published, and the newer one still wins
+        # here. The way out is one more change to the build, and even a comment will do.
+        url=$(
+          gh api "repos/houseabsolute/workflow-perl-dzil-ci/releases?per_page=100" --jq '
+            [.[] | select(.tag_name | startswith("perl-variants-"))]
+            | max_by(.published_at).assets[]?
+            | select(.name == "perl-variants.json").browser_download_url
+          '
+        )
+        if [ -z "$url" ]; then
+          echo "::error::There is no release with prebuilt Perls. The build-perl-variants" \
+            "workflow in houseabsolute/workflow-perl-dzil-ci has to publish one first."
+          exit 1
+        fi
+
+        curl --fail --silent --show-error --location --retry 5 \
+          --output "$RUNNER_TEMP/perl-variants.json" "$url"
+      env:
+        # The API's limit for requests without a token is shared by everything on the runner's IP.
+        GH_TOKEN: ${{ github.token }}
+
     - name: Define test matrix
       id: define-matrix
       shell: bash
       run: |
         perl "$ACTION_PATH/define-test-matrix.pl" "$MIN_PERL" "$WITH_THREADS" "$WITH_WINDOWS" \
-          "$EXTRA_PLATFORMS"
+          "$EXTRA_PLATFORMS" "$PERL_VARIANTS" "$RUNNER_TEMP/perl-variants.json"
       env:
         ACTION_PATH: ${{ github.action_path }}
         MIN_PERL: ${{ inputs.min-perl }}
         WITH_THREADS: ${{ inputs.with-threads }}
         WITH_WINDOWS: ${{ inputs.with-windows }}
         EXTRA_PLATFORMS: ${{ inputs.extra-platforms }}
+        PERL_VARIANTS: ${{ inputs.perl-variants }}

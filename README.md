@@ -54,6 +54,7 @@ Only `dist` is required. Inputs that take a list want a string with whitespace b
 | `with-threads`                  | `false`  | Also test on Linux with the latest Perl built with threads.                                                  |
 | `with-windows`                  | `true`   | Test on Windows. Turn this off if the dist needs a system library that is hard to get there.                 |
 | `extra-platforms`               |          | A list of more platforms to test on. See [below](#testing-on-more-platforms).                                |
+| `perl-variants`                 |          | A list of Perls with unusual build options to test with. See [below](#testing-with-unusual-perls).           |
 | `additional-modules`            |          | A list of extra modules to install before running the tests.                                                 |
 | `apt-packages`                  |          | A list of apt packages to install for the author tests and for every Linux test job.                         |
 | `apt-packages-for-author-tests` |          | A list of apt packages to install for just the author tests.                                                 |
@@ -88,7 +89,8 @@ Some things to know about the container platforms:
 
 - They use the perl that Debian ships, so they ignore `min-perl`.
 - Debian builds its 32-bit perls with 64-bit integers. So `linux-i386` will catch bugs with 32-bit
-  pointers and `size_t`, but not bugs that need a perl with 32-bit integers.
+  pointers and `size_t`, but not bugs that need a perl with 32-bit integers. The `int32` Perl
+  [below](#testing-with-unusual-perls) is for those.
 - They install `apt-packages` inside the container.
 - The tests run as root. Tests that expect a permission error need to skip themselves when run as
   root.
@@ -97,6 +99,40 @@ Some things to know about the container platforms:
   warning to the run.
 - `linux-s390x` is emulated, so it is much slower than the others. This matters most for dists with
   a lot of XS deps to compile.
+
+## Testing with Unusual Perls
+
+Some bugs only show up with a Perl that was built with different options. The `perl-variants` input
+adds test jobs for such Perls. It takes a whitespace-separated list of these values:
+
+| Value               | Build options                 | What it can find                                                                   |
+| ------------------- | ----------------------------- | ---------------------------------------------------------------------------------- |
+| `debugging`         | `-DDEBUGGING`                 | XS code that uses Perl's C API in the wrong way, since Perl then checks a lot more |
+| `int32`             | `-Uuse64bitint` on 32-bit x86 | Code that needs 64-bit integers                                                    |
+| `longdouble`        | `-Duselongdouble`             | Code that expects floating point numbers to be 64-bit doubles                      |
+| `quadmath`          | `-Dusequadmath`               | The same, but with 128-bit numbers                                                 |
+| `threads-debugging` | `-Dusethreads -DDEBUGGING`    | The same as `debugging`, plus XS code that does not work with threads              |
+
+```yaml
+jobs:
+  ci:
+    uses: houseabsolute/workflow-perl-dzil-ci/.github/workflows/ci.yml@v0
+    with:
+      dist: My-Dist
+      perl-variants: debugging int32 longdouble quadmath threads-debugging
+```
+
+Some things to know about these Perls:
+
+- They are always the latest stable Perl, so they ignore `min-perl`.
+- [Another workflow](.github/workflows/build-perl-variants.yml) in this repo builds them ahead of
+  time, so a test job only has to download one. It looks for a new release of Perl once a day.
+- The only things from CPAN in them are `cpanm`, `cpm`, and what `cpm` needs. The Perls in most of
+  the other jobs also come with some popular modules, like `JSON` and `IO::Socket::SSL`. So if a
+  test only fails with these Perls, first check that your dist declares all of its deps.
+- `int32` runs in a Debian container like `linux-i386` does. So the notes
+  [above](#testing-on-more-platforms) about `apt-packages`, root, and Docker 29.4.2 are true for it
+  too.
 
 ## Linting
 

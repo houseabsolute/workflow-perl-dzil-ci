@@ -4,7 +4,7 @@ use warnings;
 use File::Basename qw( dirname );
 use File::Temp     qw( tempdir );
 use IPC::Open3     qw( open3 );
-use JSON::PP       qw( decode_json );
+use JSON::PP       qw( decode_json encode_json );
 use Symbol         qw( gensym );
 use Test::More;
 
@@ -145,6 +145,98 @@ subtest 'unknown platform' => sub {
     like(
         $stderr, qr/linux-arm64, linux-i386, linux-s390x/,
         'error lists the valid platforms'
+    );
+    ok( !$jobs, 'no matrix is written' );
+};
+
+# This has the same fields as the file that the build-perl-variants workflow publishes.
+my $perl_variants_file = "$dir/perl-variants.json";
+open my $perl_variants_fh, '>', $perl_variants_file
+    or die "Cannot open $perl_variants_file: $!";
+print {$perl_variants_fh} encode_json(
+    {
+        int32 => {
+            'configure-args'     => '-Uuse64bitint',
+            'container-image'    => 'docker.io/library/debian:trixie',
+            'container-platform' => 'linux/386',
+            'perl-version'       => '5.44.0',
+            prefix               => '/usr/local',
+            sha256               => '1' x 64,
+            url                  => 'https://example.com/int32.tar.zst',
+        },
+        quadmath => {
+            'configure-args' => '-Dusequadmath',
+            'perl-version'   => '5.44.0',
+            prefix           => '/opt/quadmath',
+            sha256           => '2' x 64,
+            url              => 'https://example.com/quadmath.tar.zst',
+        },
+    }
+) or die "Cannot write to $perl_variants_file: $!";
+close $perl_variants_fh or die "Cannot close $perl_variants_file: $!";
+
+subtest 'Perl variants' => sub {
+    my ( $status, $stderr, $jobs ) = run_script(
+        '5.24.4', 'false', 'true', 'linux-arm64',
+        "quadmath\n  int32 quadmath", $perl_variants_file
+    );
+    is( $status, 0, 'exit status is 0' );
+    is_deeply(
+        [ @{ names($jobs) }[ 4 .. $#{$jobs} ] ],
+        [
+            'Linux (ARM64)',
+            'Linux (quadmath Perl)',
+            'Linux (int32 Perl)',
+        ],
+        'variants come after the extra platforms, in the order given, without duplicates'
+    );
+
+    my %by_name = map { $_->{name} => $_ } @{$jobs};
+    is_deeply(
+        $by_name{'Linux (quadmath Perl)'},
+        {
+            name          => 'Linux (quadmath Perl)',
+            'runs-on'     => 'ubuntu-latest',
+            'perl-prefix' => '/opt/quadmath',
+            'perl-sha256' => '2' x 64,
+            'perl-url'    => 'https://example.com/quadmath.tar.zst',
+        },
+        'quadmath runs right on the runner'
+    );
+    is_deeply(
+        $by_name{'Linux (int32 Perl)'},
+        {
+            name                 => 'Linux (int32 Perl)',
+            'runs-on'            => 'ubuntu-latest',
+            'container-image'    => 'docker.io/library/debian:trixie',
+            'container-platform' => 'linux/386',
+            'perl-prefix'        => '/usr/local',
+            'perl-sha256'        => '1' x 64,
+            'perl-url'           => 'https://example.com/int32.tar.zst',
+        },
+        'int32 runs in the container that it was built in'
+    );
+};
+
+subtest 'no Perl variants' => sub {
+
+    # The action always passes the file's name, but it only downloads the file if it is needed.
+    my ( $status, $stderr, $jobs )
+        = run_script( '5.24.4', 'false', 'true', q{}, " \n", "$dir/nope" );
+    is( $status,         0, 'exit status is 0' );
+    is( scalar @{$jobs}, 4, 'only the default jobs are in the matrix' );
+};
+
+subtest 'unknown Perl variant' => sub {
+    my ( $status, $stderr, $jobs ) = run_script(
+        '5.24.4',      'false', 'true', q{},
+        'int32 int16', $perl_variants_file
+    );
+    isnt( $status, 0, 'exit status is not 0' );
+    is(
+        $stderr,
+        "Unknown Perl in perl-variants: int16. Valid values are: int32, quadmath\n",
+        'error names the bad value and the valid ones'
     );
     ok( !$jobs, 'no matrix is written' );
 };
