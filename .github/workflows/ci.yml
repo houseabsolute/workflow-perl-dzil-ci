@@ -71,6 +71,12 @@ on:
           dist with a slow test suite, or one with many XS deps to compile on an emulated platform."
         type: number
         default: 60
+      parallel-tests:
+        description:
+          "If false, test files are run one at a time. Use this for dists with tests that get in
+          each other's way, for example by sharing a file or a port."
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -226,10 +232,14 @@ jobs:
           ADDITIONAL_MODULES: ${{ inputs.additional-modules }}
         if: "inputs.additional-modules != ''"
 
+      - name: Count CPU cores
+        run: |
+          echo "JOBS=$(nproc)" >> "$GITHUB_ENV"
+
       - name: Run Makefile.PL and make
         run: |
           perl Makefile.PL
-          make -j 24
+          make -j "$JOBS"
 
       - name: Run tests
         run: |
@@ -237,7 +247,9 @@ jobs:
               AUTHOR_TESTING=1 \
               EXTENDED_TESTING=1 \
               RELEASE_TESTING=1 \
-              mise exec -- prove -br -j 24 t/ xt/
+              mise exec -- prove -br -j "$TEST_JOBS" t/ xt/
+        env:
+          TEST_JOBS: ${{ inputs.parallel-tests && env.JOBS || 1 }}
 
   test-matrix:
     needs:
@@ -333,11 +345,18 @@ jobs:
           ADDITIONAL_MODULES: ${{ inputs.additional-modules }}
         if: "inputs.additional-modules != ''"
 
+      # Windows sets NUMBER_OF_PROCESSORS itself, and Linux and macOS both have getconf. A
+      # container can use all of the runner's cores, so the runner's count is right for it too.
+      - name: Count CPU cores
+        shell: bash
+        run: |
+          echo "JOBS=${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}" >> "$GITHUB_ENV"
+
       - name: Run Makefile.PL and make (Linux/macOS)
         shell: bash
         run: |
           maybe-in-container perl Makefile.PL
-          maybe-in-container make -j 24
+          maybe-in-container make -j "$JOBS"
         if: "!contains(matrix.os-and-perl.runs-on , 'windows')"
 
       - name: Run Makefile.PL and make (Windows)
@@ -361,13 +380,25 @@ jobs:
           }
 
           Run-Command -Command "perl" -Arguments @("Makefile.PL")
-          Run-Command -Command "make" -Arguments @("-j", "24")
+          Run-Command -Command "make" -Arguments @("-j", $env:JOBS)
         if: contains(matrix.os-and-perl.runs-on, 'windows')
 
-      - name: Run tests
-        # If we use bash on Windows we get an error that prove is not in the $PATH.
+      - name: Run tests (Linux/macOS)
+        shell: bash
         run: |
-          maybe-in-container prove -br -j 24 t/
+          maybe-in-container prove -br -j "$TEST_JOBS" t/
+        env:
+          TEST_JOBS: ${{ inputs.parallel-tests && env.JOBS || 1 }}
+        if: "!contains(matrix.os-and-perl.runs-on , 'windows')"
+
+      - name: Run tests (Windows)
+        # If we use bash on Windows we get an error that prove is not in the $PATH.
+        shell: pwsh
+        run: |
+          prove -br -j $env:TEST_JOBS t/
+        env:
+          TEST_JOBS: ${{ inputs.parallel-tests && env.JOBS || 1 }}
+        if: contains(matrix.os-and-perl.runs-on, 'windows')
 
   ci-passed:
     name: CI Passed
