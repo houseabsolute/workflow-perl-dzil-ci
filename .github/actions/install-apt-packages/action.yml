@@ -1,0 +1,40 @@
+name: Install Apt Packages
+description:
+  "Installs apt packages, in the test container if the maybe-start-container action started one and
+  on the runner if not. If there are no packages to install, it does nothing."
+
+inputs:
+  packages:
+    description: "A whitespace-separated list of packages."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install apt packages
+      shell: bash
+      run: |
+        set -e
+        set -x
+
+        # With `-d ''`, read does not stop at the first newline, but it also returns false because
+        # it never finds the delimiter.
+        read -r -d '' -a packages <<< "$PACKAGES" || true
+        if [ "${#packages[@]}" -eq 0 ]; then
+            exit 0
+        fi
+
+        # Only jobs that use the maybe-start-container action have this command.
+        run=()
+        if command -v maybe-in-container; then
+            run=(maybe-in-container)
+        fi
+
+        # Do not add retries or `APT::Update::Error-Mode=any` here. The runners are set up to switch
+        # to another mirror when one fails, and more retries make that slower. They also get
+        # packages from Microsoft, and an outage there should not break jobs that don't need them.
+        "${run[@]}" sudo apt-get update
+        # sudo does not pass the environment on, so this has to be set after it.
+        "${run[@]}" sudo DEBIAN_FRONTEND=noninteractive apt-get --yes install "${packages[@]}"
+      env:
+        PACKAGES: ${{ inputs.packages }}

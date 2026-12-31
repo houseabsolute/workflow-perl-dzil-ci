@@ -169,20 +169,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Install extra apt packages
-        run: |
-          set -e
-          set -x
-
-          # This will turn newlines into spaces.
-          packages="$(perl -E 'say join q{ }, grep { length } split /\s+/, "$ENV{APT_PACKAGES} $ENV{APT_PACKAGES_FOR_AUTHOR_TESTS}"')"
-          if [ -n "$packages" ]; then
-              sudo apt-get update
-              sudo apt-get --yes install $packages
-          fi
-        env:
-          APT_PACKAGES: ${{ inputs.apt-packages }}
-          APT_PACKAGES_FOR_AUTHOR_TESTS: ${{ inputs.apt-packages-for-author-tests }}
+      # The spelling tests need aspell.
+      - name: Install apt packages
+        uses: $/.github/actions/install-apt-packages
+        with:
+          packages: aspell ${{ inputs.apt-packages }} ${{ inputs.apt-packages-for-author-tests }}
 
       - name: Download and unpack release tarball
         uses: $/.github/actions/download-and-unpack-release-tarball
@@ -211,14 +202,6 @@ jobs:
           # `mise exec`.
           add_shims_to_path: false
           env: false
-
-      - name: Install aspell
-        run: |
-          set -e
-          set -x
-
-          sudo apt-get -y update
-          sudo apt-get -y install aspell
 
       - name: Install module deps
         run: |
@@ -281,18 +264,9 @@ jobs:
       # Windows has no equivalent. A dist that needs a system library there
       # should set `with-windows: false` instead.
       - name: Install extra apt packages
-        run: |
-          set -e
-          set -x
-
-          maybe-in-container sudo apt-get update
-          # This will turn newlines into spaces.
-          packages="$(perl -E 'say join q{ }, grep { length } split /\s+/, $ENV{APT_PACKAGES}')"
-          # sudo does not pass the environment on, so a package that asks questions when it is
-          # installed needs this set here to keep quiet in a container.
-          maybe-in-container sudo DEBIAN_FRONTEND=noninteractive apt-get --yes install $packages
-        env:
-          APT_PACKAGES: ${{ inputs.apt-packages }}
+        uses: $/.github/actions/install-apt-packages
+        with:
+          packages: ${{ inputs.apt-packages }}
         if: "inputs.apt-packages != '' && startsWith(matrix.os-and-perl.runs-on, 'ubuntu')"
 
       - name: Install extra Homebrew packages

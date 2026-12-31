@@ -36,16 +36,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Install extra apt packages
-        run: |
-          set -e
-          set -x
-
-          sudo apt-get update
-          # This will turn newlines into spaces.
-          packages="$(perl -E 'say join q{ }, grep { length } split /\s+/, $ENV{APT_PACKAGES}')"
-          sudo apt-get --yes install $packages
-        env:
-          APT_PACKAGES: ${{ inputs.apt-packages }}
+        uses: $/.github/actions/install-apt-packages
+        with:
+          packages: ${{ inputs.apt-packages }}
         if: "inputs.apt-packages != ''"
 
       - name: Check out Perl project repository

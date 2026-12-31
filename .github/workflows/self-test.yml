@@ -103,4 +103,10 @@ jobs:
       repository: houseabsolute/DateTime.pm
       repository-ref: v1.70
       with-threads: true
+      # DateTime does not need these. They test that the list is split up when it has newlines, and
+      # that the packages can be installed both on the runner and in a container.
+      apt-packages: |
+        hello
+        tree
+      apt-packages-for-author-tests: sl
       extra-platforms: linux-arm64 linux-i386 linux-s390x
